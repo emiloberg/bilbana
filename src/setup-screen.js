@@ -78,7 +78,6 @@ export function createSetupScreen(root, overlay, { onChange, onDone }) {
 
   return {
     open(current, { confirm }) { boxes = current; confirming = confirm; resetCounts(); draw(); },
-    saved() { $('h2').textContent = 'Sparat! Kör några varv och se att räknarna stämmer.'; },
     passage(lane) {
       counts[lane - 1]++;
       drawCounts();

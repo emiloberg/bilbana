@@ -71,3 +71,54 @@ button:focus-visible { outline: 4px solid var(--text); outline-offset: 2px; }
   font-size: 40px; font-weight: 900; z-index: 10;
 }
 @media (orientation: landscape) and (pointer: coarse) { #rotate { display: grid; } }
+
+/* Nytt race */
+#new-race { justify-content: center; text-align: center; }
+.gear {
+  position: absolute; right: 16px; top: calc(16px + env(safe-area-inset-top)); width: 64px; padding: 0; font-size: 32px;
+}
+.notice { color: var(--go); font-size: 20px; }
+.notice:empty { display: none; }
+.stepper { display: grid; grid-template-columns: 84px 1fr 84px; align-items: center; }
+.stepper button { min-height: 84px; font-size: 44px; padding: 0; }
+.stepper output { font-size: 104px; line-height: 1; font-weight: 900; font-variant-numeric: tabular-nums; }
+.presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.presets button { font-size: 24px; }
+.presets .chosen { background: var(--text); color: var(--bg); }
+.hint { font-size: 21px; color: var(--muted); }
+
+/* Race och resultat */
+#race, #result { gap: 12px; }
+.banner {
+  min-height: 60px; display: grid; place-items: center; text-align: center;
+  font-size: 44px; line-height: 1; font-weight: 900; color: var(--go);
+}
+.lanes { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; position: relative; }
+.lane {
+  border-radius: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 12px 4px;
+}
+.lane[data-lane="1"] { background: var(--lane1); }
+.lane[data-lane="2"] { background: var(--lane2); color: #14161a; }
+.lane.won { background: var(--win); color: #fff; }
+.name { font-size: 26px; font-weight: 900; }
+.left { font-size: min(36vw, 24vh); line-height: 1; font-weight: 900; font-variant-numeric: tabular-nums; letter-spacing: -.04em; }
+.label { font-size: 18px; margin-top: 10px; }
+.left + .label { margin-top: 0; }
+.time { font-size: 32px; line-height: 1.1; font-weight: 900; font-variant-numeric: tabular-nums; }
+.countdown {
+  position: absolute; inset: 0; background: var(--bg); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 24px;
+}
+.countdown p { font-size: min(64vw, 36vh); line-height: 1; font-weight: 900; min-height: 1em; }
+.lights { display: flex; gap: 20px; }
+.lights i { width: 72px; height: 72px; border-radius: 50%; background: var(--panel); }
+.lights .on { background: #f03a2e; box-shadow: 0 0 32px #f03a2e90; }
+
+/* Tjuvstart */
+#false-start { justify-content: center; text-align: center; background: #b3261e; }
+#false-start h1 { font-size: 60px; }
+#false-start .who { font-size: 36px; font-weight: 900; padding: 12px; border-radius: 18px; background: var(--bg); }
+#false-start[data-lane="1"] .who { background: var(--lane1); }
+#false-start[data-lane="2"] .who { background: var(--lane2); color: #14161a; }
+#false-start .hint { color: var(--text); }

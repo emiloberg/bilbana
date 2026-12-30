@@ -46,7 +46,9 @@ export function startFrames(video, onFrame) {
   function onVideo(now, meta) {
     if (!running) return;
     next();
-    grab(meta.captureTime ?? now);
+    // Tiden då bilden togs är bäst, men bara om den går på samma klocka som sidan.
+    const taken = meta.captureTime;
+    grab(taken && Math.abs(now - taken) < 1000 ? taken : now);
   }
   function onScreen(now) {
     if (!running) return;
