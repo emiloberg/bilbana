@@ -33,11 +33,14 @@ export function createSetupScreen(root, overlay, { onChange, onDone }) {
       percent(beforeEls[i], l.x0, y, l.x1, y + h);
     });
     $('.dir').textContent = boxes.dir === 'up' ? 'Bilarna kör ↑' : 'Bilarna kör ↓';
-    countEls.forEach((el, i) => { el.textContent = `Bana ${i + 1}: ${counts[i]}`; });
+    drawCounts();
     $('h2').textContent = confirming ? 'Ligger rutorna på mållinjen?' : 'Dra rutorna till mållinjen. Banan ska vara tom.';
     $('.done').textContent = confirming ? 'Ja' : 'Klart';
     $('.edit').hidden = !confirming;
     $('.dir').hidden = $('.reset').hidden = confirming;
+  }
+  function drawCounts() {
+    countEls.forEach((el, i) => { el.textContent = `Bana ${i + 1}: ${counts[i]}`; });
   }
   function resetCounts() { counts = [0, 0]; }
   function update(next) {
@@ -69,15 +72,16 @@ export function createSetupScreen(root, overlay, { onChange, onDone }) {
   $('.dir').addEventListener('click', () => {
     update({ ...boxes, dir: boxes.dir === 'up' ? 'down' : 'up' });
   });
-  $('.reset').addEventListener('click', () => { resetCounts(); draw(); });
+  $('.reset').addEventListener('click', () => { resetCounts(); drawCounts(); });
   $('.edit').addEventListener('click', () => { confirming = false; draw(); });
   $('.done').addEventListener('click', () => onDone(boxes));
 
   return {
     open(current, { confirm }) { boxes = current; confirming = confirm; resetCounts(); draw(); },
+    saved() { $('h2').textContent = 'Sparat! Kör några varv och se att räknarna stämmer.'; },
     passage(lane) {
       counts[lane - 1]++;
-      draw();
+      drawCounts();
       const el = boxEls[lane - 1];
       el.classList.add('hit');
       setTimeout(() => el.classList.remove('hit'), 180);

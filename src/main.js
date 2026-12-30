@@ -6,7 +6,7 @@ import { beep, unlock } from './sound.js';
 
 const $ = id => document.getElementById(id);
 const PROBLEMS = {
-  denied: 'Appen får inte använda kameran. Tryck på knappen till vänster i adressfältet, välj Webbplatsinställningar och tillåt kameran. Försök sedan igen.',
+  denied: 'Appen får inte använda kameran. Öppna menyn i adressfältet, välj Webbplatsinställningar och tillåt kameran. Försök sedan igen.',
   missing: 'Jag hittar ingen kamera på den här enheten.',
   insecure: 'Kameran fungerar bara på en säker adress som börjar med https.',
   other: 'Något gick fel med kameran. Stäng andra appar som använder den och försök igen.',
@@ -31,6 +31,7 @@ const setup = createSetupScreen($('setup'), $('overlay'), {
   onDone() {
     settings.calibrated = true;
     saveSettings(window.localStorage, settings);
+    setup.saved();
   },
 });
 
