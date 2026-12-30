@@ -129,3 +129,25 @@ test('reset gör nästa ruta till ny utgångsbild', () => {
   for (let i = 1; i < 60; i++) out.push(...d.push(drawFrame({ cars: [130, 130] }), i * 20));
   assert.deepEqual(out, []);
 });
+
+for (const paint of [[40, 40, 42], [25, 25, 28], [15, 15, 18], [5, 5, 5], [20, 30, 80]]) {
+  test(`enfärgad mörk bil räknas, rgb ${paint}`, () => {
+    for (const v of [3, 8, 20, 40]) {
+      const lap = drive(330, GONE, v).map(y => ({ cars: [y, y], paint }));
+      const p = run([...hold(30), ...lap, ...hold(90), ...lap, ...hold(30)]);
+      assert.deepEqual([count(p, 1), count(p, 2)], [2, 2], `${v} px per ruta`);
+    }
+  });
+  test(`enfärgad mörk bil åt fel håll räknas inte, rgb ${paint}`, () => {
+    const back = drive(GONE, 330, 8).map(y => ({ cars: [y, null], paint }));
+    assert.equal(run([...hold(30), ...back, ...hold(60)]).length, 0);
+  });
+}
+
+test('bil som puttas på linjen och sedan kör räknas en gång', () => {
+  const p = run([...hold(30), ...lane1(drive(330, 130, 8)), ...hold(90, { cars: [130, null] }),
+    ...lane1(drive(130, 100, 2)), ...hold(90, { cars: [100, null] }), ...lane1(drive(100, GONE, 8)), ...hold(60)]);
+  assert.equal(p.length, 1);
+});
+
+test('stillFor är noll innan någon bild kommit', () => assert.equal(createDetector(BOXES).stillFor(99999), 0));

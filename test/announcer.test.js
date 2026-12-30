@@ -15,6 +15,7 @@ const cases = [
   ['varv för den som ligger efter', lap(2, 7, false), { beep: 2 }],
   ['sista varvet, ledaren', lap(1, 1, true), { beep: 1, say: 'Sista varvet, bana 1!', priority: true }],
   ['sista varvet, den andra', lap(2, 1, false), { beep: 2, say: 'Sista varvet, bana 2!', priority: true }],
+  ['sista varvet när någon redan vunnit', { ...lap(2, 1, false), decided: true }, { beep: 2 }],
   ['mållinjen', lap(1, 0, true), { beep: 1 }],
   ['vinst', { type: 'win', lanes: [2] }, { say: 'Bana 2 vinner!', priority: true }],
   ['oavgjort', { type: 'win', lanes: [1, 2] }, { say: 'Oavgjort!', priority: true }],

@@ -5,24 +5,24 @@ import { coverRect } from '../src/camera.js';
 import { MARGIN_Y } from '../src/detector.js';
 
 const memory = (value = null) => ({ value, getItem() { return this.value; }, setItem(_, v) { this.value = v; } });
-const load = saved => loadSettings(memory(typeof saved === 'string' ? saved : JSON.stringify(saved)));
+const load = saved => loadSettings(() => memory(typeof saved === 'string' ? saved : JSON.stringify(saved)));
 
 test('sparat kommer tillbaka', () => {
   const store = memory();
   const saved = { laps: 25, calibrated: true, boxes: { ...BOXES, y0: 0.5, y1: 0.6 } };
-  saveSettings(store, saved);
-  assert.deepEqual(loadSettings(store), saved);
+  saveSettings(() => store, saved);
+  assert.deepEqual(loadSettings(() => store), saved);
 });
 
 test('trasig eller tom lagring ger standardvärden', () => {
   for (const bad of ['{trasig', 'null', '[]', '"x"', '7']) assert.deepEqual(load(bad), DEFAULTS, bad);
-  assert.deepEqual(loadSettings(memory()), DEFAULTS);
+  assert.deepEqual(loadSettings(() => memory()), DEFAULTS);
 });
 
 test('blockerad lagring ger standardvärden och krånglar inte vid sparning', () => {
   const blocked = { getItem() { throw new Error('nej'); }, setItem() { throw new Error('nej'); } };
-  assert.deepEqual(loadSettings(blocked), DEFAULTS);
-  saveSettings(blocked, DEFAULTS);
+  assert.deepEqual(loadSettings(() => blocked), DEFAULTS);
+  saveSettings(() => blocked, DEFAULTS);
 });
 
 test('varv hålls mellan 1 och 99', () => {
@@ -65,4 +65,10 @@ test('kamerabilden beskärs till 9:16', () => {
   assert.deepEqual(coverRect(720, 1280), { x: 0, y: 0, w: 720, h: 1280 });
   assert.deepEqual(coverRect(1080, 1440), { x: 135, y: 0, w: 810, h: 1440 });
   assert.deepEqual(coverRect(900, 3200), { x: 0, y: 800, w: 900, h: 1600 });
+});
+
+test('webbläsare där lagringen inte ens går att läsa', () => {
+  const forbidden = () => { throw new DOMException('nej', 'SecurityError'); };
+  assert.deepEqual(loadSettings(forbidden), DEFAULTS);
+  saveSettings(forbidden, DEFAULTS);
 });

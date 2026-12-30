@@ -47,7 +47,7 @@ function put(data, x, y, c) {
 }
 
 /** cars: nosens y per bana, eller null. shift: hur hela bilden flyttats [dx, dy]. */
-export function drawFrame({ cars = [null, null], shift = [0, 0], noiseOutside = false } = {}) {
+export function drawFrame({ cars = [null, null], shift = [0, 0], noiseOutside = false, paint = null } = {}) {
   const data = background(shift).slice();
   cars.forEach((nose, lane) => {
     if (nose === null) return;
@@ -56,7 +56,7 @@ export function drawFrame({ cars = [null, null], shift = [0, 0], noiseOutside = 
       if (y < 0 || y >= H) continue;
       for (let cx = 0; cx < CAR_WIDTH; cx++) {
         const x = cx + CAR_X[lane] + shift[0];
-        if (x >= 0 && x < W) put(data, x, y, carColor(lane, cx, cy));
+        if (x >= 0 && x < W) put(data, x, y, paint ?? carColor(lane, cx, cy));
       }
     }
   });

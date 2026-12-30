@@ -16,6 +16,11 @@ const PRE_WINDOW = 300;   // ms
 const STILL = 300;        // ms utan rörelse för att bilden ska räknas som stilla
 const STILL_PX = 25, STILL_SHARE = 0.05;
 const MIN_GAP = 1000;     // ms mellan två passager i samma bana
+const RETURN = 1500;      // ms: så länge får en passage ta när vi inte vet hur tom linje ser ut
+const QUIET = 700;        // ms: och så länge ska linjen ha varit lugn innan
+const EMPTY = 200;        // ms
+const SHADE = 0.8;        // så lik är linjen sig själv i skugga
+const LEAN = 0.05;        // andel av rutans höjd
 const MATCH = 0.20;       // så lite får skilja när en knuff förklarar ändringen
 const HOLD = 500;         // ms som en passage får vänta på den andra banan
 const MAX_SHIFT_X = 16, MAX_SHIFT_Y = 32;
@@ -34,7 +39,12 @@ export function createDetector(boxes) {
 
   return {
     reset,
-    /** ms sedan något senast rörde sig vid linjen */
+    /** Tiden för den äldsta passage som har börjat men inte rapporterats än, annars null */
+    openSince() {
+      const open = [...lanes.map(l => l.openSince()), ...waiting.map(p => p.t)].filter(t => t !== null);
+      return open.length ? Math.min(...open) : null;
+    },
+    /** ms sedan något senast rörde sig vid linjen, 0 innan första bilden */
     stillFor: t => Math.min(...lanes.map(l => l.stillFor(t))),
     /** @param {Frame} frame @param {number} t ms @returns {Passage[]} */
     push(frame, t) {
@@ -48,7 +58,7 @@ export function createDetector(boxes) {
       while (waiting.length) {
         const p = waiting[0];
         const other = lanes[p.lane === 1 ? 1 : 0].openSince();
-        if (other !== null && other < p.t && t - p.since < HOLD) break;
+        if (other !== null && other <= p.t && t - p.since < HOLD) break;
         waiting.shift();
         out.push({ lane: p.lane, t: p.t });
       }
@@ -59,58 +69,89 @@ export function createDetector(boxes) {
 
 function createLane(id, { line, pre }, geometry) {
   let base = null;                 // bild av tom linje
-  let preBase, lineAnchor, preAnchor, lineSince = 0, preSince = 0;
-  let preAt = -Infinity, last = -Infinity, parked = false;
-  let event = null;                // {t0, pre, bump}
+  let preBase, lineAnchor, preAnchor, lineSince = 0, preSince = 0, seen = false;
+  let preAt = -Infinity, last = -Infinity, disturbedAt = -Infinity;
+  // parked: något står på linjen, eller så blev base fel för att bilen stod där vid starten.
+  // view är då den senaste stilla bilden.
+  let parked = false, view = null, emptySince = null;
+  let event = null;                // en påbörjad passage
+
+  function carLeft(f, t) {
+    parked = false;
+    view = event = emptySince = null;
+    last = t;
+    preBase = preAnchor = f;
+    preSince = t;
+    preAt = -Infinity;
+  }
 
   return {
     id,
-    stillFor: t => t - Math.max(lineSince, preSince),
-    openSince: () => (event && event.pre && !event.bump ? event.t0 : null),
+    stillFor: t => (seen ? t - Math.max(lineSince, preSince) : 0),
+    openSince: () => (event && !event.bump ? event.t0 : null),
     step(f, t) {
       if (!base) {
         base = preBase = lineAnchor = preAnchor = f;
         lineSince = preSince = t;
+        seen = true;
         return null;
       }
-      if (changed(f, lineAnchor, line, STILL_PX) >= STILL_SHARE) { lineAnchor = f; lineSince = t; }
+      if (changed(f, lineAnchor, line, STILL_PX) >= STILL_SHARE) {
+        if (t - lineSince >= QUIET) disturbedAt = t; // något rör sig efter en lugn stund
+        lineAnchor = f;
+        lineSince = t;
+      }
       if (changed(f, preAnchor, pre, STILL_PX) >= STILL_SHARE) { preAnchor = f; preSince = t; }
-      if (changed(f, preBase, pre, PX) >= PRE_TH) preAt = t;
+      const preNow = changed(f, preBase, pre, PX) >= PRE_TH;
+      if (preNow) preAt = t;
       const still = t - lineSince >= STILL;
-      const v = changed(f, base, line, PX);
 
       if (parked) {
-        if (v < TH / 2 || (still && cameraMoved(base, f, line, geometry))) {
-          parked = false;
-          last = t;
-          preBase = preAnchor = f;
-          preSince = t;
-          preAt = -Infinity;
-          if (still) base = f;
-        }
-        return null;
+        // En bil som kör förbi kan likna base i en enstaka bild, så likheten måste hålla i sig.
+        emptySince = changed(f, base, line, PX) < TH / 2 ? emptySince ?? t : null;
+        if (emptySince !== null && t - emptySince >= EMPTY) { carLeft(f, t); return null; }
+        if (still && cameraMoved(base, f, line, geometry)) { carLeft(f, t); base = f; return null; }
       }
 
+      const empty = parked ? view : base;
+      const v = changed(f, empty, line, PX);
       let passage = null;
       if (!event && v >= TH) {
-        // En bil som startar kan redan stå över förrutan, så att den inte ändras. Då avgör
-        // vilken sida av linjen bilen kommer in från.
-        event = { t0: t, pre: t - preAt <= PRE_WINDOW || entersFromPre(f, base, line), bump: false };
+        event = {
+          t0: t, bump: false, preBefore: t - preAt <= PRE_WINDOW, preAfter: false, startRow: 0,
+          touched: new Uint8Array((line.x1 - line.x0) * (line.y1 - line.y0)),
+          fromQuiet: t - disturbedAt <= PRE_WINDOW, peak: f, peakV: v, entered: entersFromPre(f, empty, line),
+        };
+        event.startRow = touch(event.touched, f, empty, line);
+      } else if (event) {
+        touch(event.touched, f, empty, line);
+        if (preNow) event.preAfter = true;
+        if (v > event.peakV) { event.peak = f; event.peakV = v; }
       }
+
       if (event) {
-        if (!event.bump && v >= TH && cameraMoved(base, f, line, geometry)) event.bump = true;
-        const car = event.pre && !event.bump;
+        if (!event.bump && v >= TH && cameraMoved(empty, f, line, geometry)) event.bump = true;
         const gone = v < TH / 2;
         if (gone || still) {
-          if (car && event.t0 - last >= MIN_GAP) passage = last = event.t0;
-          if (!gone) {
-            if (car) parked = true;
-            else base = f;
+          const car = !event.bump && rightWay(event, empty, line);
+          const counts = car && event.t0 - last >= MIN_GAP;
+          if (!parked) {
+            if (counts) passage = last = event.t0;
+            if (!gone && car) { parked = true; view = f; }
+            else if (!gone) base = f;
+          } else if (!gone) {
+            view = f; // bilen har flyttats eller lämnat linjen
+          } else if (counts && event.fromQuiet && t - event.t0 <= RETURN) {
+            // Något körde förbi och bilden blev som innan: view var alltså den tomma linjen.
+            passage = last = event.t0;
+            base = view;
+            parked = false;
+            view = null;
           }
           event = null;
         }
       } else if (still) {
-        base = f;
+        if (parked) view = f; else base = f;
       }
       if (t - preSince >= STILL) preBase = f;
       return passage;
@@ -118,9 +159,50 @@ function createLane(id, { line, pre }, geometry) {
   };
 }
 
-function entersFromPre(f, base, line) {
-  const mid = (line.y0 + line.y1) >> 1;
-  return changed(f, base, { ...line, y0: mid }, PX) > 2 * changed(f, base, { ...line, y1: mid }, PX);
+/** Märker ut pixlar som ändrats under händelsen. Ger medelraden för dem som är ändrade nu. */
+function touch(touched, f, empty, r) {
+  const A = f.data, B = empty.data;
+  let rows = 0, n = 0, k = 0;
+  for (let y = r.y0; y < r.y1; y++) {
+    let i = (y * f.width + r.x0) * 4;
+    for (let x = r.x0; x < r.x1; x++, i += 4, k++) {
+      if (Math.abs(A[i] - B[i]) > PX || Math.abs(A[i + 1] - B[i + 1]) > PX || Math.abs(A[i + 2] - B[i + 2]) > PX) {
+        touched[k] = 1;
+        rows += y - r.y0;
+        n++;
+      }
+    }
+  }
+  return n ? rows / n : 0;
+}
+
+/**
+ * Kom bilen från rätt håll? Säkrast är att ytan före linjen ändrades först, eller att den ljusa
+ * bilen täckte den närmaste halvan av rutan först. En mörk bil syns bara mot själva linjen. Då
+ * avgör vilken kant av den som täcktes först, om det inte bara var en skugga.
+ */
+function rightWay(event, empty, r) {
+  if (event.preBefore || event.entered) return true;
+  if (sameButDarker(event.peak, empty, r)) return false;
+  const w = r.x1 - r.x0;
+  let rows = 0, n = 0;
+  event.touched.forEach((hit, k) => { if (hit) { rows += Math.floor(k / w); n++; } });
+  const lean = (event.startRow - rows / n) / (r.y1 - r.y0);
+  return lean > LEAN || (lean > -LEAN && !event.preAfter);
+}
+
+function entersFromPre(f, empty, r) {
+  const mid = (r.y0 + r.y1) >> 1;
+  return changed(f, empty, { ...r, y0: mid }, PX) > 2 * changed(f, empty, { ...r, y1: mid }, PX);
+}
+
+/** I en skugga syns linjen fortfarande, bara mörkare. En bil täcker den. */
+function sameButDarker(f, empty, r) {
+  const a = grayBand(f, r).px, b = grayBand(empty, r).px, n = a.length;
+  let sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+  for (let i = 0; i < n; i++) { sa += a[i]; sb += b[i]; saa += a[i] * a[i]; sbb += b[i] * b[i]; sab += a[i] * b[i]; }
+  const va = saa - sa * sa / n, vb = sbb - sb * sb / n;
+  return va > 0 && vb > 0 && (sab - sa * sb / n) / Math.sqrt(va * vb) > SHADE;
 }
 
 /** Andel pixlar i rutan där någon färgkanal skiljer mer än `limit`. */

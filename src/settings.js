@@ -36,9 +36,10 @@ function validBoxes(b) {
     && [b.y0, b.y1, ...b.lanes.flatMap(l => [l?.x0, l?.x1])].every(Number.isFinite);
 }
 
-export function loadSettings(storage) {
+/** getStorage är en funktion, för redan att läsa window.localStorage kan kasta fel. */
+export function loadSettings(getStorage) {
   let saved = null;
-  try { saved = JSON.parse(storage.getItem(KEY)); } catch { /* trasigt eller blockerat: börja om */ }
+  try { saved = JSON.parse(getStorage().getItem(KEY)); } catch { /* trasigt eller blockerat: börja om */ }
   const ok = validBoxes(saved?.boxes);
   return {
     laps: Number.isFinite(saved?.laps) ? clampLaps(saved.laps) : DEFAULTS.laps,
@@ -47,6 +48,6 @@ export function loadSettings(storage) {
   };
 }
 
-export function saveSettings(storage, settings) {
-  try { storage.setItem(KEY, JSON.stringify(settings)); } catch { /* går inte att spara: appen fungerar ändå */ }
+export function saveSettings(getStorage, settings) {
+  try { getStorage().setItem(KEY, JSON.stringify(settings)); } catch { /* går inte att spara: appen fungerar ändå */ }
 }

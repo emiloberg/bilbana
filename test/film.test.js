@@ -110,3 +110,37 @@ test('brus utanför remsan ändrar inget', { skip }, () => {
   });
   assert.deepEqual(run(noisy, times), run(frames, times));
 });
+
+test('nollställning med bilarna på plats före start, även om de når in i rutorna', { skip }, () => {
+  for (const down of [0, 0.02, 0.045, 0.05, 0.06, 0.07, 0.08]) {
+    const d = createDetector({ ...BOXES, y0: BOXES.y0 + down, y1: BOXES.y1 + down }), out = { 1: 0, 2: 0 };
+    frames.forEach((f, i) => { if (i === 60) d.reset(); for (const p of d.push(f, times[i])) out[p.lane]++; });
+    assert.deepEqual(out, { 1: 3, 2: 3 }, `rutorna ${down} längre ner`);
+  }
+});
+
+test('ljusändringar och skuggor: högst 4 av 46 ger falska varv', { skip }, () => {
+  const still = i => frames[235 + i % 55];
+  const scale = (f, k) => ({ ...f, data: f.data.map((v, i) => (i % 4 === 3 ? 255 : v * k(i))) });
+  const wrong = [];
+  const check = (name, seq) => { const p = run(seq, even(seq)); if (p[1].length || p[2].length) wrong.push(name); };
+  for (const k of [0.3, 0.5, 0.7, 1.3, 1.6, 2, 3]) {
+    for (const ramp of [1, 4, 12, 24]) {
+      const at = i => 1 + (k - 1) * Math.min(1, Math.max(0, (i - 20) / ramp));
+      check(`ljus ${k}/${ramp}`, Array.from({ length: 45 + ramp }, (_, i) => scale(still(i), () => at(i))));
+    }
+  }
+  for (const k of [0.3, 0.5, 0.7]) {
+    for (const up of [true, false]) {
+      for (const speed of [4, 10, 30]) {
+        const shade = i => p => {
+          const x = (p >> 2) % W, y = Math.floor((p >> 2) / W), edge = Math.max(0, (i - 20) * speed);
+          return (up ? y >= H - edge : x < edge) ? k : 1;
+        };
+        check(`skugga ${k}/${up ? 'upp' : 'sida'}/${speed}`,
+          Array.from({ length: 45 + Math.floor(320 / speed) }, (_, i) => scale(still(i), shade(i))));
+      }
+    }
+  }
+  assert.ok(wrong.length <= 4, wrong.join(', '));
+});

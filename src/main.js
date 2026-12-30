@@ -1,8 +1,8 @@
 import { announce } from './announcer.js';
 import { openCamera, startFrames } from './camera.js';
 import { createDetector } from './detector.js';
-import { createRace } from './race.js';
 import { createRaceScreens } from './race-screens.js';
+import { createReferee } from './referee.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { createSetupScreen } from './setup-screen.js';
 import { beep, say, signal, stopSpeech, unlock } from './sound.js';
@@ -14,15 +14,19 @@ const PROBLEMS = {
   insecure: 'Kameran fungerar bara på en säker adress som börjar med https.',
   other: 'Något gick fel med kameran. Stäng andra appar som använder den och försök igen.',
 };
-const BACKGROUND = 'Racet avbröts för att appen lades i bakgrunden.';
+const ABORTED = {
+  background: 'Racet avbröts för att appen lades i bakgrunden.',
+  camera: 'Racet avbröts för att kameran stannade.',
+  turned: 'Racet avbröts för att telefonen vreds.',
+};
 
-const settings = loadSettings(window.localStorage);
-const save = () => saveSettings(window.localStorage, settings);
+const settings = loadSettings(() => window.localStorage);
+const save = () => saveSettings(() => window.localStorage, settings);
 let detector = createDetector(settings.boxes);
-let race = null;               // finns bara medan raceskärmen visas
+let referee = null;            // finns bara medan raceskärmen visas
 let screen = 'intro';
 let stream = null, stopFrames = null, wakeLock = null;
-let lastFrame = 0, frameTimes = [], fpsShown = 0;
+let frameTimes = [], fpsShown = 0;
 
 function show(name) {
   screen = name;
@@ -55,16 +59,14 @@ async function keepAwake() {
 }
 
 function onFrame(frame, t) {
-  lastFrame = t;
+  if (referee) {
+    handle(referee.frame(frame, t, performance.now()));
+    return;
+  }
   const passages = detector.push(frame, t);
-  if (screen === 'setup') {
-    for (const p of passages) { setup.passage(p.lane); beep(p.lane); }
-    showFps(t);
-  }
-  if (race) {
-    if (passages.length) handle(race.passages(passages, performance.now()));
-    advance();
-  }
+  if (screen !== 'setup') return;
+  for (const p of passages) { setup.passage(p.lane); beep(p.lane); }
+  showFps(t);
 }
 
 function showFps(t) {
@@ -108,14 +110,13 @@ const screens = createRaceScreens(
     onLaps(laps) { settings.laps = laps; save(); },
     onStart() {
       unlock();
-      detector.reset();
-      race = createRace({ laps: settings.laps });
-      race.start(performance.now());
+      keepAwake();
+      referee = createReferee({ detector, laps: settings.laps });
+      referee.start(performance.now());
       show('race');
-      advance();
-      requestAnimationFrame(loop);
+      loop();
     },
-    onCancel() { abortRace(); openNewRace(); },
+    onCancel: () => abortRace(),
     onAgain: () => openNewRace(),
     onSettings: () => openSetup(false),
   },
@@ -126,24 +127,22 @@ function openNewRace(notice) {
   show('new-race');
 }
 
-function abortRace() {
-  race?.cancel();
-  race = null;
+function abortRace(notice) {
+  referee?.cancel();
+  referee = null;
   stopSpeech();
+  openNewRace(notice);
 }
 
-// Nedräkningen drivs även av skärmen, så att den inte väntar på nästa kamerabild.
 function loop() {
-  if (!race) return;
-  advance();
+  if (!referee) return;
+  handle(referee.tick(performance.now()));
+  if (!referee) return;
+  screens.renderRace(referee.snapshot(), performance.now());
   requestAnimationFrame(loop);
 }
 
-function advance() {
-  if (!race) return;
-  handle(race.tick(performance.now(), detector.stillFor(lastFrame)));
-  if (race) screens.renderRace(race.snapshot(), performance.now());
-}
+const cameraEnded = () => stream.getTracks().some(t => t.readyState === 'ended');
 
 function handle(events) {
   for (const event of events) {
@@ -152,36 +151,44 @@ function handle(events) {
     if (sound.signal) signal(sound.signal);
     if (sound.say) say(sound.say, { priority: sound.priority });
 
-    // Bilden är stilla och bilarna på plats: utgå från precis det här.
-    if (event.type === 'count' && event.n === 3) detector.reset();
     if (event.type === 'falseStart') {
-      race = null;
+      referee = null;
       screens.renderFalseStart(event.lanes);
       show('false-start');
     }
     if (event.type === 'over') {
-      screens.renderResult(race.snapshot());
-      race = null;
+      screens.renderResult(referee.snapshot());
+      referee = null;
       show('result');
+    }
+    if (event.type === 'cameraLost') {
+      abortRace(ABORTED.camera);
+      if (cameraEnded()) startCamera();
     }
   }
 }
 
-// --- Bakgrunden ---
+// --- Bakgrund och vridning ---
 
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) {
-    if (race) { abortRace(); openNewRace(BACKGROUND); }
+    if (referee) abortRace(ABORTED.background);
     return;
   }
   if (!stream) return;
-  if (stream.getTracks().some(t => t.readyState === 'ended')) {
+  if (cameraEnded()) {
     await startCamera();
   } else {
     $('video').play().catch(() => {});
     detector.reset();
     keepAwake();
   }
+});
+
+// Liggande vrids kamerabilden, så att rutorna hamnar fel.
+matchMedia('(orientation: landscape) and (pointer: coarse)').addEventListener('change', e => {
+  if (e.matches && referee) abortRace(ABORTED.turned);
+  detector.reset();
 });
 
 $('open-camera').addEventListener('click', begin);

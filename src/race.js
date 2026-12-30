@@ -10,7 +10,7 @@ const END_AFTER_WIN = 20000;
 /** @typedef {{started:boolean, left:number, fastest:number|null, total:number|null}} LaneState */
 
 export function createRace({ laps }) {
-  let phase, startedAt, warned, countAt, count, goAt, early, earlyAt, winners, wonAt, lanes;
+  let phase, startedAt, warned, countAt, count, goAt, early, earlyAt, winners, wonAt, home, lanes;
 
   function clear() {
     phase = 'idle';
@@ -19,6 +19,7 @@ export function createRace({ laps }) {
     count = null;
     early = new Set();
     winners = [];
+    home = [];               // [{lane, t}] i mål
     lanes = { 1: newLane(), 2: newLane() };
   }
   const newLane = () => ({ started: false, left: laps, fastest: null, total: null, last: null });
@@ -27,7 +28,8 @@ export function createRace({ laps }) {
   const other = lane => lanes[lane === 1 ? 2 : 1];
   const allHome = () => [lanes[1], lanes[2]].every(l => !l.started || l.left === 0);
 
-  function tick(now, stillFor) {
+  /** openSince: när den äldsta påbörjade men oavgjorda passagen började, eller null. */
+  function tick(now, stillFor, openSince = null) {
     if (early.size && (phase === 'countdown' || phase === 'running')) {
       if (now - earlyAt < FALSE_START_WINDOW) return [];
       phase = 'falseStart';
@@ -59,6 +61,10 @@ export function createRace({ laps }) {
         return [{ type: 'count', n: count }];
       }
     }
+    if (phase === 'running') {
+      const events = settle(openSince);
+      if (events.length) return events;
+    }
     if (phase === 'running' && winners.length && now - wonAt >= END_AFTER_WIN) {
       phase = 'finished';
       return [{ type: 'over' }];
@@ -66,7 +72,7 @@ export function createRace({ laps }) {
     return [];
   }
 
-  function passages(list, now) {
+  function passages(list, now, openSince = null) {
     if (phase !== 'countdown' && phase !== 'running') return [];
     const events = [];
     const sorted = [...list].sort((a, b) => a.t - b.t);
@@ -77,6 +83,7 @@ export function createRace({ laps }) {
       while (sorted.length && sorted[0].t === t) group.push(sorted.shift().lane);
       events.push(...together(group, t, now));
     }
+    if (phase === 'running') events.push(...settle(openSince));
     return events;
   }
 
@@ -92,7 +99,7 @@ export function createRace({ laps }) {
     }
     if (early.size || phase !== 'running') return [];
 
-    const events = [], home = [];
+    const events = [];
     for (const lane of group) {
       const l = lanes[lane];
       if (!l.started) {
@@ -106,16 +113,28 @@ export function createRace({ laps }) {
       l.last = t;
       l.left--;
       l.fastest = Math.min(l.fastest ?? Infinity, lapTime);
-      events.push({ type: 'lap', lane, left: l.left, lapTime, leader: l.left < other(lane).left });
-      if (l.left === 0) { l.total = t - goAt; home.push(lane); }
+      events.push({ type: 'lap', lane, left: l.left, lapTime, leader: l.left < other(lane).left, decided: winners.length > 0 });
+      if (l.left === 0) {
+        l.total = t - goAt;
+        home.push({ lane, t });
+        events.push({ type: 'finish', lane });
+      }
     }
+    return events;
+  }
+
+  /** Målfoto: utse vinnaren, men inte medan den andra kan ha varit först över linjen. */
+  function settle(openSince) {
+    const events = [];
     if (home.length && !winners.length) {
-      winners = home.sort();
-      wonAt = t;
+      const first = Math.min(...home.map(h => h.t));
+      const rival = home.length === 1 ? other(home[0].lane) : null;
+      if (rival?.started && rival.left === 1 && openSince !== null && openSince <= first) return events;
+      winners = home.filter(h => h.t === first).map(h => h.lane).sort();
+      wonAt = first;
       events.push({ type: 'win', lanes: [...winners] });
     }
-    for (const lane of home) events.push({ type: 'finish', lane });
-    if (home.length && allHome()) {
+    if (winners.length && allHome()) {
       phase = 'finished';
       events.push({ type: 'over' });
     }
@@ -127,10 +146,10 @@ export function createRace({ laps }) {
     cancel() { phase = 'cancelled'; count = null; },
     tick,
     passages,
-    /** @returns {{phase:Phase, count:number|null, goAt:number|null, winners:number[], lanes:Record<1|2, LaneState>}} */
+    /** @returns {{phase:Phase, count:number|null, notStill:boolean, goAt:number|null, winners:number[], lanes:Record<1|2, LaneState>}} */
     snapshot() {
       const lane = ({ started, left, fastest, total }) => ({ started, left, fastest, total });
-      return { phase, count, goAt, winners: [...winners], lanes: { 1: lane(lanes[1]), 2: lane(lanes[2]) } };
+      return { phase, count, goAt, notStill: phase === 'ready' && warned, winners: [...winners], lanes: { 1: lane(lanes[1]), 2: lane(lanes[2]) } };
     },
   };
 }

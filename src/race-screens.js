@@ -81,7 +81,7 @@ export function createRaceScreens({ newRace, race, falseStart, result }, { onLap
       fillLanes(race, snap);
       const justGo = snap.phase === 'running' && !snap.winners.length && now - snap.goAt < 1000;
       const waiting = snap.phase === 'ready' || snap.phase === 'countdown';
-      if (snap.phase === 'ready') race.querySelector('.banner').textContent = 'Gör er redo';
+      if (snap.phase === 'ready') race.querySelector('.banner').textContent = snap.notStill ? 'Håll stilla!' : 'Gör er redo';
       if (justGo) race.querySelector('.banner').textContent = 'KÖR!';
       const cover = race.querySelector('.countdown');
       cover.hidden = !waiting;

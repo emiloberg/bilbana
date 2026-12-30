@@ -35,7 +35,9 @@ test('säger till en gång om bilden inte blir stilla på 10 s', () => {
   const race = createRace({ laps: 3 });
   race.start(0);
   assert.deepEqual(race.tick(9999, 100), []);
+  assert.equal(race.snapshot().notStill, false);
   assert.deepEqual(race.tick(10000, 100), [{ type: 'notStill' }]);
+  assert.equal(race.snapshot().notStill, true);
   assert.deepEqual(race.tick(11000, 100), []);
   assert.deepEqual(types(race.tick(12000, 1000)), ['count']);
 });
@@ -54,7 +56,7 @@ test('varv räknas ner efter startpassagen', () => {
   assert.deepEqual(race.passages([pass(1, 4100)], 4150), [{ type: 'started', lane: 1 }]);
   assert.equal(race.snapshot().lanes[1].left, 3);
   assert.deepEqual(race.passages([pass(1, 6200)], 6250),
-    [{ type: 'lap', lane: 1, left: 2, lapTime: 2100, leader: true }]);
+    [{ type: 'lap', lane: 1, left: 2, lapTime: 2100, leader: true, decided: false }]);
   assert.equal(race.snapshot().lanes[1].left, 2);
   assert.equal(race.snapshot().lanes[2].left, 3);
 });
@@ -137,7 +139,7 @@ test('först till noll vinner, den andra får köra klart', () => {
   race.passages([pass(1, 4100), pass(2, 4200)], 4250);
   race.passages([pass(1, 6100)], 6150);
   race.passages([pass(2, 6300)], 6350);
-  assert.deepEqual(types(race.passages([pass(1, 8100)], 8150)), ['lap', 'win', 'finish']);
+  assert.deepEqual(types(race.passages([pass(1, 8100)], 8150)), ['lap', 'finish', 'win']);
   let s = race.snapshot();
   assert.deepEqual([s.phase, s.winners, s.lanes[1].total, s.lanes[2].left], ['running', [1], 4100, 1]);
   assert.deepEqual(types(race.passages([pass(2, 8400)], 8450)), ['lap', 'finish', 'over']);
@@ -165,7 +167,7 @@ test('lopp på ett varv', () => {
   const race = running(1);
   assert.deepEqual(types(race.passages([pass(2, 4100)], 4150)), ['started']);
   const events = race.passages([pass(2, 6000)], 6050);
-  assert.deepEqual(types(events), ['lap', 'win', 'finish', 'over']);
+  assert.deepEqual(types(events), ['lap', 'finish', 'win', 'over']);
   assert.equal(events[0].left, 0);
 });
 
@@ -219,4 +221,45 @@ test('omstart efter tjuvstart fungerar', () => {
   race.tick(7000, 0); race.tick(8000, 0);
   assert.deepEqual(types(race.tick(9000, 0)), ['go']);
   assert.deepEqual(types(race.passages([pass(1, 9100)], 9150)), ['started']);
+});
+
+test('vinnaren väntar på en påbörjad passage som började tidigare', () => {
+  const race = running(1);
+  race.passages([pass(1, 4100), pass(2, 4200)], 4250);
+  assert.deepEqual(types(race.passages([pass(1, 7083)], 7500, 7000)), ['lap', 'finish']);
+  assert.deepEqual(race.snapshot().winners, []);
+  assert.deepEqual(race.tick(7600, 0, 7000), []);
+  const events = race.passages([pass(2, 7000)], 7800, null);
+  assert.deepEqual(events.find(e => e.type === 'win'), { type: 'win', lanes: [2] });
+  assert.equal(events.at(-1).type, 'over');
+});
+
+test('vinnaren utses när den påbörjade passagen inte blev något', () => {
+  const race = running(1);
+  race.passages([pass(1, 4100), pass(2, 4200)], 4250);
+  race.passages([pass(1, 7083)], 7500, 7000);
+  assert.deepEqual(race.tick(7600, 0, null), [{ type: 'win', lanes: [1] }]);
+});
+
+test('vinnaren väntar inte på en bil som har flera varv kvar', () => {
+  const race = running(2);
+  race.passages([pass(1, 4100), pass(2, 4200)], 4250);
+  race.passages([pass(1, 6100)], 6150);
+  assert.ok(types(race.passages([pass(1, 8100)], 8150, 8000)).includes('win'));
+});
+
+test('dött lopp som rapporteras var för sig är oavgjort', () => {
+  const race = running(1);
+  race.passages([pass(1, 4100), pass(2, 4100)], 4150);
+  race.passages([pass(1, 6100)], 6700, 6100);
+  race.passages([pass(2, 6100)], 6800, null);
+  assert.deepEqual(race.snapshot().winners, [1, 2]);
+});
+
+test('varv efter att vinnaren utsetts är märkta', () => {
+  const race = running(2);
+  race.passages([pass(1, 4100), pass(2, 4200)], 4250);
+  race.passages([pass(1, 6100)], 6150);
+  race.passages([pass(1, 8100)], 8150);
+  assert.equal(race.passages([pass(2, 9000)], 9050)[0].decided, true);
 });
