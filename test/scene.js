@@ -31,28 +31,39 @@ function carColor(lane, x, y) {
 let noise = 1;
 function random() { noise = (noise * 1103515245 + 12345) & 0x7fffffff; return noise & 255; }
 
+const backgrounds = new Map(); // tom bana per förskjutning, så att många rutor går fort att rita
+function background([dx, dy]) {
+  const key = `${dx},${dy}`;
+  if (!backgrounds.has(key)) {
+    const data = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) put(data, x, y, trackColor(x - dx, y - dy));
+    backgrounds.set(key, data);
+  }
+  return backgrounds.get(key);
+}
+function put(data, x, y, c) {
+  const i = (y * W + x) * 4, n = grain(x, y);
+  data[i] = c[0] + n; data[i + 1] = c[1] + n; data[i + 2] = c[2] + n;
+}
+
 /** cars: nosens y per bana, eller null. shift: hur hela bilden flyttats [dx, dy]. */
 export function drawFrame({ cars = [null, null], shift = [0, 0], noiseOutside = false } = {}) {
-  const data = new Uint8ClampedArray(W * H * 4);
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = (y * W + x) * 4;
-      let c;
-      if (noiseOutside && (y < STRIP[0] || y >= STRIP[1])) {
-        c = [random(), random(), random()];
-      } else {
-        const sx = x - shift[0], sy = y - shift[1];
-        c = null;
-        for (let lane = 0; lane < 2 && !c; lane++) {
-          if (cars[lane] === null) continue;
-          const cx = sx - CAR_X[lane], cy = sy - Math.round(cars[lane]);
-          if (cx >= 0 && cx < CAR_WIDTH && cy >= 0 && cy < CAR_LENGTH) c = carColor(lane, cx, cy);
-        }
-        c ??= trackColor(sx, sy);
-        const n = grain(x, y);
-        c = [c[0] + n, c[1] + n, c[2] + n];
+  const data = background(shift).slice();
+  cars.forEach((nose, lane) => {
+    if (nose === null) return;
+    for (let cy = 0; cy < CAR_LENGTH; cy++) {
+      const y = cy + Math.round(nose) + shift[1];
+      if (y < 0 || y >= H) continue;
+      for (let cx = 0; cx < CAR_WIDTH; cx++) {
+        const x = cx + CAR_X[lane] + shift[0];
+        if (x >= 0 && x < W) put(data, x, y, carColor(lane, cx, cy));
       }
-      data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; data[i + 3] = 255;
+    }
+  });
+  if (noiseOutside) {
+    for (let y = 0; y < H; y++) {
+      if (y >= STRIP[0] && y < STRIP[1]) continue;
+      for (let i = y * W * 4; i < (y + 1) * W * 4; i++) data[i] = random();
     }
   }
   return { data, width: W, height: H };
