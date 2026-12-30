@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <title>Varvräknaren</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#14161a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'><rect width='4' height='4' fill='white'/><path d='M0 0h1v1H0zM2 0h1v1H2zM1 1h1v1H1zM3 1h1v1H3zM0 2h1v1H0zM2 2h1v1H2zM1 3h1v1H1zM3 3h1v1H3z'/></svg>">
+  <link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+  <main id="app">
+    <!-- Kameran ligger alltid kvar bakom skärmarna, annars slutar Safari ge bilder. -->
+    <div id="stage"><video id="video" playsinline muted autoplay></video><div id="overlay"></div></div>
+
+    <section class="screen" id="intro">
+      <h1>Varv&shy;räknaren</h1>
+      <p>Lägg telefonen ovanför banan så att kameran ser mållinjen. Slå på ljudet.</p>
+      <button class="primary" id="open-camera">Starta kameran</button>
+    </section>
+
+    <section class="screen" id="problem">
+      <h1>Kameran startar inte</h1>
+      <p id="problem-text"></p>
+      <button class="primary" id="retry">Försök igen</button>
+    </section>
+
+    <section class="screen see-through" id="setup"></section>
+  </main>
+  <div id="rotate"><p>Vrid telefonen</p></div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
